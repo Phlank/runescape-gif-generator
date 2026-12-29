@@ -42,19 +42,23 @@ const $=id=>document.getElementById(id);
 const COLORS=['yellow','red','green','cyan','purple','white','flash1','flash2','flash3','glow1','glow2','glow3'];
 const MOTIONS=['none','wave','wave2','shake','scroll','slide'];
 const SOLID={yellow:0xffff00,red:0xff0000,green:0x00ff00,cyan:0x00ffff,purple:0xff00ff,white:0xffffff};
+const FRAMES=75, DURATION=150;
+const GLOW={
+  glow1:[0xff0000,0xffff00,0x00ff00,0x00ffff],
+  glow2:[0xff0000,0xff00ff,0x0000ff],
+  glow3:[0xffffff,0x00ff00,0xffffff,0x00ffff]
+};
 for(const c of COLORS)$('color').add(new Option(c,c));
 for(const m of MOTIONS)$('motion').add(new Option(m,m));
 
 function colorAt(n,t){
   if(n in SOLID)return SOLID[n];
-  const f=t%20<10;
+  const f=(t/DURATION*8)%1<0.5;
   if(n=='flash1')return f?0xff0000:0xffff00;
   if(n=='flash2')return f?0x0000ff:0x00ffff;
   if(n=='flash3')return f?0x00b000:0x80ff80;
-  const s=t<50?0:t<100?1:2,d=t-s*50;
-  if(n=='glow1')return [0xff0000+1280*d,0xffff00-327680*d,0x00ff00+5*d][s];
-  if(n=='glow2')return [0xff0000+5*d,0xff00ff-327680*d,0x0000ff+327680*d-5*d][s];
-  return [0xffffff-327685*d,0x00ff00+327685*d,0xffffff-327680*d][s];
+  const colors=GLOW[n],phase=(t/DURATION%1+1)%1*colors.length,i=Math.floor(phase),a=colors[i],b=colors[(i+1)%colors.length],mix=phase-i;
+  return [16,8,0].reduce((c,shift)=>c|(Math.round((a>>shift&255)*(1-mix)+(b>>shift&255)*mix)<<shift),0);
 }
 const pad=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
 const FONT='bold 16px Arial, Helvetica, sans-serif';
@@ -92,19 +96,19 @@ function makeGif(){
   const glyphs=[...(text||' ')].map(glyph);
   const tw=glyphs.reduce((a,g)=>a+g.w,0);
   const W=motion=='scroll'?160:tw+20,H=36,S=+$('scale').value,clear=$('back').value=='clear';
-  const still=motion=='none'&&color in SOLID,frames=still?1:75;
+  const still=motion=='none'&&color in SOLID,frames=still?1:FRAMES;
   const out=[];const word=v=>out.push(v&255,v>>8);
   out.push(...[...'GIF89a'].map(c=>c.charCodeAt(0)));word(W*S);word(H*S);out.push(0,0,0);
   out.push(0x21,0xff,11,...[...'NETSCAPE2.0'].map(c=>c.charCodeAt(0)),3,1,0,0,0);
   for(let f=0;f<frames;f++){
-    const t=f*2,px=new Uint8Array(W*S*H*S);
+    const t=f*DURATION/frames,phase=f/frames*Math.PI*2*5,px=new Uint8Array(W*S*H*S);
     const dot=(x,y,v)=>{if(x<0||y<0||x>=W||y>=H)return;for(let j=0;j<S;j++)px.fill(v,(y*S+j)*W*S+x*S,(y*S+j)*W*S+(x+1)*S)};
     for(const [off,v] of [[1,1],[0,2]]){
       let x=motion=='scroll'?Math.round(W-(W+tw)*f/frames):10;
       glyphs.forEach((g,i)=>{
         let dx=0,dy=0;
-        if(motion=='wave')dy=Math.sin(i/2+t/5)*5;
-        if(motion=='wave2'){dx=Math.sin(i/5+t/5)*5;dy=Math.sin(i/3+t/5)*5}
+        if(motion=='wave')dy=Math.sin(i/2+phase)*5;
+        if(motion=='wave2'){dx=Math.sin(i/5+phase)*5;dy=Math.sin(i/3+phase)*5}
         if(motion=='shake')dy=Math.sin(i/1.5+t)*Math.max(0,7-t/8);
         if(motion=='slide')dy=t<25?-H*(1-t/25):t>125?H*(t-125)/25:0;
         for(const [a,b] of g.pts)dot(x+a+off+Math.round(dx),9+b+off+Math.round(dy),v);
