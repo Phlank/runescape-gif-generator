@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RuneScape text GIF maker</title>
+<meta name="claude:search" content="A GIF maker for old school RuneScape chat text effects. Type a message, pick a colour such as flash or glow and a motion such as wave or scroll, then save the animated GIF. Styled like a stone game interface.">
+<style>
+:root{box-sizing:border-box;--bg:#c9bb98;--panel:#ded2b1;--ink:#2b2114;--edge:#5b4d37;--hi:#f3e9cc;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#28231b;--panel:#3e3529;--ink:#f0e6cc;--edge:#0e0b07;--hi:#6b5d45}}
+:root[data-theme="dark"]{--bg:#28231b;--panel:#3e3529;--ink:#f0e6cc;--edge:#0e0b07;--hi:#6b5d45}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px Verdana,sans-serif;padding:16px}
+main{max-width:620px;margin:auto;background:var(--panel);border:3px solid var(--edge);box-shadow:inset 0 0 0 2px var(--hi);padding:16px}
+h1{font-size:20px;margin:0 0 12px}
+#stage{background:#4a4234;min-height:150px;display:flex;align-items:center;justify-content:center;border:3px solid var(--edge);padding:8px;overflow:auto}
+#out{max-width:100%;image-rendering:pixelated}
+label{display:block;margin-top:12px}
+input[type=text],select,button{font:inherit;color:var(--ink);background:var(--panel);border:2px solid var(--edge);box-shadow:inset 0 0 0 1px var(--hi);padding:8px;width:100%}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+button{cursor:pointer;margin-top:12px}
+:focus-visible{outline:3px solid #e8a200}
+p{font-size:13px;line-height:1.5}
+</style></head><body><main>
+<h1>RuneScape text GIF maker</h1>
+<div id="stage"><img id="out" alt="Animated preview of your text"></div>
+<label>Message <input type="text" id="msg" maxlength="80" value="Selling lobbies 200gp ea"></label>
+<div class="row">
+<label>Colour <select id="color"></select></label>
+<label>Motion <select id="motion"></select></label>
+<label>Size <select id="scale"><option value="1">Small</option><option value="2" selected>Medium</option><option value="3">Large</option></select></label>
+<label>Background <select id="back"><option value="dark">Stone</option><option value="clear">Transparent</option></select></label>
+</div>
+<div class="row">
+<button id="copy">Copy GIF</button>
+<button id="share" hidden>Share GIF</button>
+<button id="save" hidden>Download GIF</button>
+</div>
+<p id="status" role="status"></p>
+<p>To keep the animation, long-press the preview on a phone, or drag it into your chat on a computer. Some apps and browsers paste a copied GIF as a still picture; download and attach it if that happens. You can also type codes in the message, like <b>glow1:wave2:hello</b>.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const COLORS=['yellow','red','green','cyan','purple','white','flash1','flash2','flash3','glow1','glow2','glow3'];
+const MOTIONS=['none','wave','wave2','shake','scroll','slide'];
+const SOLID={yellow:0xffff00,red:0xff0000,green:0x00ff00,cyan:0x00ffff,purple:0xff00ff,white:0xffffff};
+for(const c of COLORS)$('color').add(new Option(c,c));
+for(const m of MOTIONS)$('motion').add(new Option(m,m));
+
+function colorAt(n,t){
+  if(n in SOLID)return SOLID[n];
+  const f=t%20<10;
+  if(n=='flash1')return f?0xff0000:0xffff00;
+  if(n=='flash2')return f?0x0000ff:0x00ffff;
+  if(n=='flash3')return f?0x00b000:0x80ff80;
+  const s=t<50?0:t<100?1:2,d=t-s*50;
+  if(n=='glow1')return [0xff0000+1280*d,0xffff00-327680*d,0x00ff00+5*d][s];
+  if(n=='glow2')return [0xff0000+5*d,0xff00ff-327680*d,0x0000ff+327680*d-5*d][s];
+  return [0xffffff-327685*d,0x00ff00+327685*d,0xffffff-327680*d][s];
+}
+const pad=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+const FONT='bold 16px Arial, Helvetica, sans-serif';
+function glyph(ch){
+  pad.canvas.width=24;pad.canvas.height=24;
+  pad.font=FONT;pad.textBaseline='alphabetic';pad.fillStyle='#000';
+  const w=Math.max(1,Math.round(pad.measureText(ch).width));
+  pad.fillText(ch,2,17);
+  const d=pad.getImageData(0,0,24,24).data,pts=[];
+  for(let y=0;y<24;y++)for(let x=0;x<24;x++)if(d[(y*24+x)*4+3]>110)pts.push([x-2,y-4]);
+  return{w,pts};
+}
+function lzw(px,out){
+  const bytes=[];let buf=0,n=0,size=3,next=6;const dict=new Map();
+  const emit=c=>{buf|=c<<n;n+=size;while(n>=8){bytes.push(buf&255);buf>>=8;n-=8}};
+  emit(4);let cur=px[0];
+  for(let i=1;i<px.length;i++){
+    const k=px[i],key=cur*4+k,hit=dict.get(key);
+    if(hit!==undefined){cur=hit;continue}
+    emit(cur);
+    if(next<4096){dict.set(key,next);if(next>=1<<size)size++;next++}
+    else{emit(4);dict.clear();next=6;size=3}
+    cur=k;
+  }
+  emit(cur);emit(5);if(n)bytes.push(buf&255);
+  out.push(2);
+  for(let i=0;i<bytes.length;i+=255){const b=bytes.slice(i,i+255);out.push(b.length,...b)}
+  out.push(0);
+}
+function makeGif(){
+  let text=$('msg').value,color=$('color').value,motion=$('motion').value,m;
+  while(m=/^(yellow|red|green|cyan|purple|white|flash[123]|glow[123]|wave2|wave|shake|scroll|slide):/i.exec(text)){
+    const c=m[1].toLowerCase();if(COLORS.includes(c))color=c;else motion=c;text=text.slice(m[0].length);
+  }
+  const glyphs=[...(text||' ')].map(glyph);
+  const tw=glyphs.reduce((a,g)=>a+g.w,0);
+  const W=motion=='scroll'?160:tw+20,H=36,S=+$('scale').value,clear=$('back').value=='clear';
+  const still=motion=='none'&&color in SOLID,frames=still?1:75;
+  const out=[];const word=v=>out.push(v&255,v>>8);
+  out.push(...[...'GIF89a'].map(c=>c.charCodeAt(0)));word(W*S);word(H*S);out.push(0,0,0);
+  out.push(0x21,0xff,11,...[...'NETSCAPE2.0'].map(c=>c.charCodeAt(0)),3,1,0,0,0);
+  for(let f=0;f<frames;f++){
+    const t=f*2,px=new Uint8Array(W*S*H*S);
+    const dot=(x,y,v)=>{if(x<0||y<0||x>=W||y>=H)return;for(let j=0;j<S;j++)px.fill(v,(y*S+j)*W*S+x*S,(y*S+j)*W*S+(x+1)*S)};
+    for(const [off,v] of [[1,1],[0,2]]){
+      let x=motion=='scroll'?Math.round(W-(W+tw)*f/frames):10;
+      glyphs.forEach((g,i)=>{
+        let dx=0,dy=0;
+        if(motion=='wave')dy=Math.sin(i/2+t/5)*5;
+        if(motion=='wave2'){dx=Math.sin(i/5+t/5)*5;dy=Math.sin(i/3+t/5)*5}
+        if(motion=='shake')dy=Math.sin(i/1.5+t)*Math.max(0,7-t/8);
+        if(motion=='slide')dy=t<25?-H*(1-t/25):t>125?H*(t-125)/25:0;
+        for(const [a,b] of g.pts)dot(x+a+off+Math.round(dx),9+b+off+Math.round(dy),v);
+        x+=g.w;
+      });
+    }
+    const c=colorAt(color,t);
+    out.push(0x21,0xf9,4,clear?9:4,4,0,0,0);
+    out.push(0x2c);word(0);word(0);word(W*S);word(H*S);out.push(0x81);
+    out.push(0x4a,0x42,0x34, 0,0,0, c>>16&255,c>>8&255,c&255, 0,0,0);
+    lzw(px,out);
+  }
+  out.push(0x3b);
+  return new Uint8Array(out);
+}
+let blob,url,timer,downloads;
+function render(){
+  blob=new Blob([makeGif()],{type:'image/gif'});
+  const r=new FileReader();
+  r.onload=()=>{url=r.result;$('out').src=url};
+  r.readAsDataURL(blob);
+  const file=new File([blob],'runescape-text.gif',{type:'image/gif'});
+  $('share').hidden=!(navigator.canShare&&navigator.canShare({files:[file]}));
+  $('share').onclick=()=>navigator.share({files:[file]}).catch(e=>{if(e.name!='AbortError')say('Sharing is blocked here. Long-press or drag the preview instead.')});
+}
+const say=s=>$('status').textContent=s;
+for(const id of ['msg','color','motion','scale','back'])$(id).addEventListener('input',()=>{say('');clearTimeout(timer);timer=setTimeout(render,250)});
+$('copy').onclick=async()=>{
+  try{
+    await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob(['<img src="'+url+'">'],{type:'text/html'})})]);
+    say('Copied. Paste into an email or document editor. If nothing appears in your chat app, drag or download the GIF.');
+  }catch(e){say('Copying is blocked here. Long-press or right-click the preview instead.')}
+};
+$('save').onclick=()=>downloads.save({filename:'runescape-text.gif',data:blob}).catch(()=>say('The download was not saved.'));
+render();
+(async()=>{try{downloads=window.claude&&await window.claude.use('downloads');if(downloads)$('save').hidden=false}catch(e){}})();
+</script></body></html>
