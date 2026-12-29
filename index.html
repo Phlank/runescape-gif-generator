@@ -32,10 +32,10 @@ p{font-size:13px;line-height:1.5}
 <div class="row">
 <button id="copy">Copy GIF</button>
 <button id="share" hidden>Share GIF</button>
-<button id="save" hidden>Download GIF</button>
+<button id="save">Download GIF</button>
 </div>
 <p id="status" role="status"></p>
-<p>To keep the animation, long-press the preview on a phone, or drag it into your chat on a computer. Some apps and browsers paste a copied GIF as a still picture; download and attach it if that happens. You can also type codes in the message, like <b>glow1:wave2:hello</b>.</p>
+<p>To keep the animation, download the GIF and attach it to your chat, or drag the downloaded file into Teams. On a phone, you can also long-press the preview. Some apps and browsers paste a copied GIF as a still picture. You can also type codes in the message, like <b>glow1:wave2:hello</b>.</p>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -120,7 +120,7 @@ function makeGif(){
   out.push(0x3b);
   return new Uint8Array(out);
 }
-let blob,url,timer,downloads;
+let blob,url,timer;
 function render(){
   blob=new Blob([makeGif()],{type:'image/gif'});
   const r=new FileReader();
@@ -128,17 +128,21 @@ function render(){
   r.readAsDataURL(blob);
   const file=new File([blob],'runescape-text.gif',{type:'image/gif'});
   $('share').hidden=!(navigator.canShare&&navigator.canShare({files:[file]}));
-  $('share').onclick=()=>navigator.share({files:[file]}).catch(e=>{if(e.name!='AbortError')say('Sharing is blocked here. Long-press or drag the preview instead.')});
+  $('share').onclick=()=>navigator.share({files:[file]}).catch(e=>{if(e.name!='AbortError')say('Sharing is blocked here. Download the GIF instead.')});
 }
 const say=s=>$('status').textContent=s;
-for(const id of ['msg','color','motion','scale','back'])$(id).addEventListener('input',()=>{say('');clearTimeout(timer);timer=setTimeout(render,250)});
+for(const id of ['msg','color','motion','scale','back'])$(id).addEventListener('input',()=>{say('');clearTimeout(timer);timer=setTimeout(()=>{timer=null;render()},250)});
 $('copy').onclick=async()=>{
   try{
     await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob(['<img src="'+url+'">'],{type:'text/html'})})]);
-    say('Copied. Paste into an email or document editor. If nothing appears in your chat app, drag or download the GIF.');
-  }catch(e){say('Copying is blocked here. Long-press or right-click the preview instead.')}
+    say('Copied. Paste into an email or document editor. If nothing appears in your chat app, download and attach the GIF.');
+  }catch(e){say('Copying is blocked here. Download the GIF instead.')}
 };
-$('save').onclick=()=>downloads.save({filename:'runescape-text.gif',data:blob}).catch(()=>say('The download was not saved.'));
+$('save').onclick=()=>{
+  if(timer){clearTimeout(timer);timer=null;render()}
+  const downloadUrl=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=downloadUrl;a.download='runescape-text.gif';a.click();
+  setTimeout(()=>URL.revokeObjectURL(downloadUrl),60000);
+};
 render();
-(async()=>{try{downloads=window.claude&&await window.claude.use('downloads');if(downloads)$('save').hidden=false}catch(e){}})();
 </script></body></html>
